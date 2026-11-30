@@ -1,1 +1,12 @@
-[]
+[
+ {
+  "id": "b6",
+  "label": "Batch 6: weekly watch tier, new distinct conditions (2026-11-30)",
+  "table": "cpe_climate_table_b6.parquet",
+  "events": "cpe_climate_events_b6.csv",
+  "prices": "prices_b6.parquet",
+  "frozen": "2026-11-30",
+  "decisions": false,
+  "note": "Weekly watch-tier freeze: only conditions distinct from every earlier table (ENSO family excluded). Weaker evidence; a condition ledger only, not part of the registered decision rule."
+ }
+]
