@@ -24,6 +24,8 @@ jobs:
       OPEN_METEO_NO_WAIT: "1"   # never sit out a rate limit in CI: defer scoring instead
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main   # a queued run must start from the latest main, not the commit it was queued on
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
