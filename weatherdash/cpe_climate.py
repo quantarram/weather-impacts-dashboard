@@ -258,7 +258,7 @@ def climate_series(x, price_index):
 # ----------------------------------------------------------------------------- prices
 def update_prices(today_utc=None):
     """Append calendar rows (every day through yesterday, UTC) to the stored panel and fill closes from Yahoo's chart endpoint.
-    Only dates after the last stored row are written; stored history is never revised. A failed ticker leaves NaN for the new rows.
+    Only dates after the last stored row are written; stored history is never revised. A failed ticker leaves NaN for the new rows, and the NaN tail (last 30 calendar rows) is filled from the same bars on later runs.
     Yahoo dates every FX bar ('=X') one bar later than the day it closes (the stored panel is aligned, see the finance repo's fx_align.py), so FX bars are
     moved onto their own day before use: the label holds the next bar's close, the newest bar stays NaN until the following bar exists, and the NaN
     tail left by the previous run is filled from the same bars (a NaN is filled, a stored value is never changed)."""
@@ -269,7 +269,7 @@ def update_prices(today_utc=None):
     last = p.index.max()
     want = pd.date_range(last + pd.Timedelta(days=1), pd.Timestamp(today_utc) - pd.Timedelta(days=1))
     new = pd.DataFrame(np.nan, index=want, columns=p.columns)
-    tail = p.index[-15:]
+    tail = p.index[-30:]
     failed = []
     for t in p.columns:
         try:
@@ -278,6 +278,10 @@ def update_prices(today_utc=None):
             if str(t).endswith("=X"):
                 d = d[d.index.date < today_utc].dropna()   # a bar dated today is still forming
                 d = d.shift(-1)                              # onto the label of its own day
+                p.loc[tail, t] = p.loc[tail, t].fillna(d.reindex(tail))
+            else:
+                # a bar that was missing when its row was appended (a fetch that came back short, a session still open) is filled from the
+                # same source on a later run; a stored value is never changed. Added 2026-12-14: the futures columns had stayed empty from 2026-12-03.
                 p.loc[tail, t] = p.loc[tail, t].fillna(d.reindex(tail))
             if len(want):
                 new[t] = d.reindex(want).values
