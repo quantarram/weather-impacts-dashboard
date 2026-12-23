@@ -83,7 +83,7 @@ URLS = {
     "gistemp.csv": "https://data.giss.nasa.gov/gistemp/tabledata_v4/GLB.Ts+dSST.csv",
     "snow.txt": "https://climate.rutgers.edu/snowcover/files/moncov.nhland.txt",
 }
-NCEI_DIR = "https://www.ncei.noaa.gov/pub/data/cirs/climdiv/"
+NCEI_DIR = "https://www.ncei.noaa.gov/monitoring-content/data/us/climdiv/monthly/current/"
 # drought regions (state-mean Palmer Drought Severity Index, NCEI nClimDiv): NCEI state code -> abbreviation
 PDSI_REGIONS = {"CBPDSI": ["IL", "IN", "IA", "KS", "MN", "MO", "NE", "ND", "OH", "SD"], "HRWPDSI": ["KS", "OK", "NE", "CO", "TX"], "NPLPDSI": ["ND", "SD", "MN", "MT"], "DLTPDSI": ["AR", "LA", "MS", "TN"], "SEPDSI": ["GA", "FL", "AL", "SC"], "TXPDSI": ["TX"],
                 "WSTPDSI": ["CA", "OR", "WA", "ID", "NV", "UT", "AZ"]}
