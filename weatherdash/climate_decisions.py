@@ -171,6 +171,10 @@ def compute():
     spy_r = np.log(spy_px / spy_px.shift(1)).dropna()
     live = P.index >= REGISTRATION_DATE
     s, x, h = _bday(strat[live]), _bday(excess[live]), _bday(hold[live])
+    # the registered reviews count trading days: leave out holidays and the not-yet-traded weekend bucket (no price anywhere, no trade)
+    traded = _bday(P.notna().any(axis=1)[live].astype(int))
+    keep = (traded > 0) | (s != 0)
+    s, x, h = s[keep], x[keep], h[keep]
     spy = spy_r.reindex(s.index).fillna(0.0) if len(s) else pd.Series(dtype=float)
     out["n_days"] = int(len(s))
     out["live"] = {"strategy": _stats(s, spy), "hold_same": _stats(h, spy), "excess_vs_drift": _stats(x, spy), "spy": _stats(spy, spy)} if len(s) >= 5 else {}
