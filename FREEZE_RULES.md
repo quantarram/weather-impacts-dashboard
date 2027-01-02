@@ -14,3 +14,5 @@ The rule is fixed and applies unchanged every week:
 Weekly tables are condition ledgers only: they are outside the registered decision rule, which covers the tables frozen with it (batches 1, 3 and 4).
 
 Expect most weeks to freeze nothing: a row enters the watch tier only when new test episodes accumulate, which is slow for rare events. New distinct conditions mainly come from adding new predictor series as new batches.
+
+Batch 7 (2027-01-02) adds rainfall and temperature for seven producing regions outside the US (plan: `notebooks/weather_finance/STUDY_PLAN_WORLD.md` in quant-regime-research, committed before any result) under the same rule. A later freeze scores only entries from its own freeze date on; batch 6 was corrected to this on 2027-01-02 (copy as logged in `data/cpe_climate/legacy_before_freeze_start/`).

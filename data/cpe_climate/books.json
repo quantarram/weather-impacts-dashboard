@@ -7,6 +7,18 @@
   "prices": "prices_b6.parquet",
   "frozen": "2026-11-30",
   "decisions": false,
-  "note": "Weekly watch-tier freeze: only conditions distinct from every earlier table (ENSO family excluded). Weaker evidence; a condition ledger only, not part of the registered decision rule."
+  "note": "Weekly watch-tier freeze: only conditions distinct from every earlier table (ENSO family excluded). Weaker evidence; a condition ledger only, not part of the registered decision rule.",
+  "start": "2026-11-30"
+ },
+ {
+  "id": "b7",
+  "label": "Batch 7: rainfall and temperature in producing regions outside the US",
+  "table": "cpe_climate_table_b7.parquet",
+  "events": "cpe_climate_events_b7.csv",
+  "prices": "prices_b7.parquet",
+  "frozen": "2027-01-02",
+  "decisions": false,
+  "note": "Weekly watch-tier rule applied to 14 new measures (frozen 2027-01-02). Across everything tested for them, outcomes after 2012 came true 47% of the time against a base of 45%, so this is weak evidence being put to a forward test. Condition ledger only; not part of the registered decision rule.",
+  "start": "2027-01-02"
  }
 ]

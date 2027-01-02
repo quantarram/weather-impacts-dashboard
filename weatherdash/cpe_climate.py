@@ -54,14 +54,17 @@ BOOKS = {
 if os.path.exists(os.path.join(HERE, "books.json")):
     for _b in json.load(open(os.path.join(HERE, "books.json"))):
         BOOKS[_b["id"]] = {"label": _b["label"], "table": _b["table"], "events": _b["events"], "prices": _b["prices"], "frozen": _b["frozen"],
-                           "decisions": _b.get("decisions", False), "note": _b.get("note", "")}
+                           "decisions": _b.get("decisions", False), "note": _b.get("note", ""), "start": _b.get("start")}
 BOOK = "b1"
+START = TABLE_END
 
 
 def use(book):
     """Point the module-level paths at one book."""
-    global TABLE_PATH, EVENTS_PATH, PRICES_PATH, BOOK
+    global TABLE_PATH, EVENTS_PATH, PRICES_PATH, BOOK, START
     b = BOOKS[book]
+    # A table frozen later than the first ones was selected on data up to its own freeze, so it only scores entries from that day on (added 2027-01-02).
+    START = pd.offsets.BDay().rollback(pd.Timestamp(b["start"])) if b.get("start") else TABLE_END
     TABLE_PATH, EVENTS_PATH, PRICES_PATH, BOOK = os.path.join(HERE, b["table"]), os.path.join(HERE, b["events"]), os.path.join(HERE, b["prices"]), book
 COND = ["X", "tau_past", "q_X", "direction"]
 EVENT_COLS = ["entry_date", "X", "tau_past", "q_X", "direction", "kind", "x_move", "x_threshold", "table_sha"]
@@ -94,6 +97,45 @@ INDEX_FILES = {"ONI": "oni.txt", "NINO34": "sstoi.txt", "AO": "ao.txt", "NAO": "
                "TNI": "tni.txt", "NPGO": "npgo.txt", "GLBT": "gistemp.csv", "SNOW": "snow.txt", **{k: "climdiv-pdsist.txt" for k in PDSI_REGIONS}}
 
 
+# producing regions outside the US (batch 7, 2027-01-02): monthly mean rainfall and 2 m temperature from NASA POWER, equal-weight mean of the points
+WORLD_REGIONS = {"BRA": [(-21.5, -45.5), (-21.2, -47.8), (-23.5, -51.5)], "ARG": [(-33, -61), (-35, -62), (-32, -63)], "IND": [(27, 80), (18.5, 75), (22, 71)],
+                 "AUS": [(-31.5, 117), (-33, 147), (-36, 142)], "WAF": [(6.5, -5.5), (6.5, -1.8)], "SEA": [(15, 102), (12.7, 108), (2, 102)], "BS": [(49, 32), (45.5, 40)]}
+WORLD_VARS = {"RAIN": "PRECTOTCORR", "TMP": "T2M"}
+WORLD_NAMES = [r + v for r in WORLD_REGIONS for v in WORLD_VARS]
+INDEX_FILES.update({n: "world_monthly.csv" for n in WORLD_NAMES})
+
+
+def update_world(today=None):
+    """Append newly completed months to indices/world_monthly.csv. Stored months are never revised; a failed fetch leaves the file as it is."""
+    import requests
+    path = os.path.join(DATA_DIR, "world_monthly.csv")
+    d = pd.read_csv(path, index_col=0, parse_dates=True)
+    today = today or pd.Timestamp(datetime.now(timezone.utc).date())
+    start = d.index.max() + pd.DateOffset(months=1)
+    if today < start + pd.DateOffset(months=1) + pd.Timedelta(days=4):
+        return
+    try:
+        cols = {}
+        for reg, pts in WORLD_REGIONS.items():
+            ds = []
+            for lat, lon in pts:
+                u = ("https://power.larc.nasa.gov/api/temporal/daily/point?parameters=T2M,PRECTOTCORR&community=AG"
+                     f"&longitude={lon}&latitude={lat}&start={start:%Y%m%d}&end={today - pd.Timedelta(days=1):%Y%m%d}&format=JSON")
+                x = pd.DataFrame(requests.get(u, timeout=90).json()["properties"]["parameter"])
+                x.index = pd.to_datetime(x.index, format="%Y%m%d")
+                ds.append(x.where(x > -900))
+            for v, src in WORLD_VARS.items():
+                g = pd.concat([x[src] for x in ds], axis=1).mean(axis=1, skipna=False).resample("MS")
+                m = g.mean()
+                m[g.count() < m.index.days_in_month - 2] = np.nan   # complete months only
+                cols[reg + v] = m[m.index < today.replace(day=1)]
+        new = pd.DataFrame(cols).dropna().round(5)
+        if len(new):
+            pd.concat([d, new[new.index > d.index.max()]]).to_csv(path)
+    except Exception as e:  # noqa: BLE001
+        print(f"  NASA POWER fetch failed ({type(e).__name__}); using cached copy")
+
+
 def table_sha():
     with open(TABLE_PATH, "rb") as f:
         return hashlib.sha1(f.read()).hexdigest()[:10]
@@ -115,9 +157,11 @@ def fetch_indices(names):
                         fh.write(r.text)
         except Exception as e:  # noqa: BLE001
             print(f"  NCEI drought fetch failed ({type(e).__name__}); using cached copy")
+    if any(n in WORLD_NAMES for n in names):
+        update_world()
     for n in names:
         fn = INDEX_FILES[n]
-        if fn == "climdiv-pdsist.txt":
+        if fn in ("climdiv-pdsist.txt", "world_monthly.csv"):
             continue
         try:
             r = requests.get(URLS[fn], timeout=40, headers={"User-Agent": "Mozilla/5.0"})
@@ -151,6 +195,10 @@ def _table_ym(path, missing):
 
 def index_series(name):
     p = lambda f: os.path.join(DATA_DIR, f)
+    if name in WORLD_NAMES:   # anomaly against the same month of earlier years only (10 to 30 of them); public on the 15th of month m+1
+        raw = pd.read_csv(p("world_monthly.csv"), index_col=0, parse_dates=True)[name].dropna()
+        an = (raw - raw.groupby(raw.index.month).transform(lambda x: x.shift(1).rolling(30, min_periods=10).mean())).dropna()
+        return pd.Series(an.values, index=pd.DatetimeIndex([d + pd.DateOffset(months=1) + pd.Timedelta(days=14) for d in an.index])).sort_index()
     if name == "ONI":
         seas = {"DJF": 1, "JFM": 2, "FMA": 3, "MAM": 4, "AMJ": 5, "MJJ": 6, "JJA": 7, "JAS": 8, "ASO": 9, "SON": 10, "OND": 11, "NDJ": 12}
         o = pd.read_csv(p("oni.txt"), sep=r"\s+")
@@ -338,8 +386,8 @@ def log_new_events():
     prices, table = load_inputs()
     ev = load_events()
     first_run = len(ev) == 0
-    last_logged = max(pd.Timestamp(ev["entry_date"].max()), TABLE_END) if len(ev) else TABLE_END
-    new = find_entry_events(prices, table, after=last_logged, include_ongoing_at=TABLE_END if first_run else None)
+    last_logged = max(pd.Timestamp(ev["entry_date"].max()), START) if len(ev) else START
+    new = find_entry_events(prices, table, after=last_logged, include_ongoing_at=START if first_run else None)
     if len(new):
         ev = pd.concat([ev, new], ignore_index=True).drop_duplicates(COND + ["entry_date"])
         ev = ev.sort_values(["entry_date", "X", "tau_past", "q_X", "direction"])
@@ -372,7 +420,7 @@ def score(ev=None, asof=None):
         fwd = np.log(own.shift(-tf) / own)
         ent = own.index.searchsorted(g["entry_date"].values)
         ok = (ent < len(own)) & (ent + tf <= len(own) - 1)
-        w_all = fwd[own.index > TABLE_END].dropna().values   # the same event on every resolved bar of the live window
+        w_all = fwd[own.index > START].dropna().values   # the same event on every resolved bar of the live window
         for (qy, d, thr), gg in g.groupby(["q_Y", "direction", "y_threshold"]):
             sel = ok[g.index.get_indexer(gg.index)]
             r = gg[sel]
@@ -393,7 +441,7 @@ def live_stats(rows=None, last_bar=None, ev=None):
     if rows is None:
         rows, last_bar = score(ev)
     ev = load_events() if ev is None else ev
-    out = {"table_end": str(TABLE_END.date()), "table_sha": table_sha(), "n_table_rows": int(len(pd.read_parquet(TABLE_PATH))),
+    out = {"table_end": str(START.date()), "table_sha": table_sha(), "n_table_rows": int(len(pd.read_parquet(TABLE_PATH))),
            "n_events": int(len(ev)), "n_rows": int(len(rows)), "last_bar": str(last_bar.date()) if last_bar is not None else None,
            "n_resolved": 0, "n_pending": 0, "by_horizon": []}
     if rows.empty:
@@ -451,7 +499,9 @@ INDEX_NAMES = {"ONI": "Oceanic Nino Index", "NINO34": "Nino 3.4 sea-surface anom
                "WHWP": "Atlantic warm pool", "PNA": "Pacific-North American pattern",
                "HRWPDSI": "Wheat-belt drought index (PDSI)", "NPLPDSI": "Northern-plains drought index (PDSI)", "DLTPDSI": "Mississippi Delta drought index (PDSI)", "SEPDSI": "Southeast drought index (PDSI)",
                "TXPDSI": "Texas drought index (PDSI)", "CBPDSI": "Corn Belt drought index (PDSI)", "WSTPDSI": "Western drought index (PDSI)", "TNI": "Trans-Nino index", "NPGO": "North Pacific Gyre Oscillation",
-               "GLBT": "Global temperature anomaly", "SNOW": "Northern Hemisphere snow-cover anomaly"}
+               "GLBT": "Global temperature anomaly", "SNOW": "Northern Hemisphere snow-cover anomaly",
+               **{r + v: f"{a} {b}" for r, a in (("BRA", "Brazil centre-south"), ("ARG", "Argentine Pampas"), ("IND", "India"), ("AUS", "Australian wheat belt"), ("WAF", "West Africa"),
+                                                 ("SEA", "South-East Asia"), ("BS", "Black Sea")) for v, b in (("RAIN", "rainfall anomaly"), ("TMP", "temperature anomaly"))}}
 TARGET_NAMES = {"ZL=F": "Soybean oil", "CC=F": "Cocoa", "LE=F": "Live cattle", "CL=F": "Crude oil", "CT=F": "Cotton", "DBB": "Base metals ETF (DBB)", "DJP": "Broad commodities ETN (DJP)", "HE=F": "Lean hogs", "HO=F": "Heating oil",
                 "KE=F": "KC wheat", "NG=F": "Natural gas", "OJ=F": "Orange juice", "SB=F": "Sugar", "UGA": "Gasoline ETF (UGA)", "UNG": "Natural gas ETF (UNG)", "USO": "Oil ETF (USO)",
                 "ZC=F": "Corn", "ZM=F": "Soybean meal", "ZO=F": "Oats", "ZW=F": "Chicago wheat", "EWY": "South Korea equities (EWY)", "EWZ": "Brazil equities (EWZ)", "FXI": "China equities (FXI)", "HG=F": "Copper", "INRUSD=X": "Indian rupee", "KC=F": "Coffee",
